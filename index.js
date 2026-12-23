@@ -56,6 +56,7 @@ class UnrealProjects extends TypertRemoteService {
     super(ctx, 'unrealProjects');
     markAction.call(this);
     this.state = new WeakMap();
+    this.editorQueues = new Map();
     this.preparing = false;
     this.lifetime = new AbortController();
     ctx.effect(() => () => this.lifetime.abort());
@@ -225,7 +226,7 @@ class UnrealProjects extends TypertRemoteService {
           continue;
         }
         const client = new UnrealMcp(port, intent.endpointPath);
-        const attempt = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
+        const attempt = AbortSignal.any([signal, AbortSignal.timeout(port === intent.port ? 15_000 : 5000)]);
         try {
           await client.connect(attempt, { ...intent, supportedEngine: verified.project?.supportedEngine === true });
           if (state.pending !== intent || this.ctx.agents.get(agent.id) !== agent || this.ctx.agentPresets.presetForSession(agent.session) !== 'unreal') {
@@ -241,7 +242,13 @@ class UnrealProjects extends TypertRemoteService {
         } catch (error) {
           ++invalid;
           diagnostic = message(error);
-          void client.close(attempt).catch(() => {});
+          if (attempt.aborted && client.hasSession) {
+            // A starting editor may already own a session. Do not suggest a second server.
+            void verifyTarget({ ...intent, port }, AbortSignal.timeout(4000)).then(check => {
+              if (check.ok) return client.close(AbortSignal.timeout(1500));
+            }).catch(() => {});
+            intent.canSuggestManual = false;
+          } else void client.close(attempt).catch(() => {});
         }
       }
       if (invalid && state.pending === intent && diagnostic) intent.error = diagnostic;
@@ -289,8 +296,19 @@ class UnrealProjects extends TypertRemoteService {
     const target = state?.binding;
     const client = state?.client;
     if (!target || !client) throw new Error('Select and connect an Unreal project in the conversation toolbar first.');
-    signal = AbortSignal.any([signal, this.lifetime.signal]);
-    const verified = await worker({ action: 'verify', path: target.path, pid: target.pid, port: target.port }, signal);
+    signal = AbortSignal.any([signal ?? this.lifetime.signal, this.lifetime.signal]);
+    // The game thread is shared even across distinct DSH conversations.
+    const previous = this.editorQueues.get(target.pid) ?? Promise.resolve();
+    const next = previous.then(() => this.dispatch(agent, state, target, client, signal, operation));
+    const tail = next.catch(() => {});
+    this.editorQueues.set(target.pid, tail);
+    try { return await next; }
+    finally { if (this.editorQueues.get(target.pid) === tail) this.editorQueues.delete(target.pid); }
+  }
+
+  async dispatch(agent, state, target, client, signal, operation) {
+    signal.throwIfAborted();
+    const verified = await verifyTarget(target, signal);
     if (state.binding !== target) throw new Error('The selected Unreal project changed. Reinspect it before using tools again.');
     if (!verified.ok) {
       this.lost(agent, state, target, verified);

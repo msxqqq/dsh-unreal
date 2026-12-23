@@ -6,6 +6,7 @@ $ProgressPreference = 'SilentlyContinue'
 Set-StrictMode -Version 2
 
 function Field($object, [string]$name, $default = $null) {
+    if ($null -eq $object) { return $default }
     $property = $object.PSObject.Properties[$name]
     if ($null -eq $property) { return $default }
     return $property.Value
@@ -65,11 +66,8 @@ function Get-Engines {
             $version = [version]::new([int]$build.MajorVersion, [int]$build.MinorVersion, [int]$build.PatchVersion)
             if ($version.Major -ne 5 -or $version.Minor -notin @(8,9)) { continue }
             $mcp = ReadJson (Mcp-DescriptorPath $exe)
-            $toolset = Join-Path $root 'Engine\Plugins\Experimental\Toolsets\EditorToolset'
-            $editorToolset = (Test-Path -LiteralPath (Join-Path $toolset 'EditorToolset.uplugin') -PathType Leaf) -and
-                (Test-Path -LiteralPath (Join-Path $toolset 'Binaries\Win64\UnrealEditor-EditorToolset.dll') -PathType Leaf)
             [pscustomobject]@{ id = $id; name = "Unreal Engine $version ($id)"; root = $root; exe = $exe; version = $version;
-                mcpDefault = (Field $mcp 'EnabledByDefault' $false) -eq $true; editorToolset = $editorToolset }
+                mcpDefault = (Field $mcp 'EnabledByDefault' $false) -eq $true }
         } catch { }
     }
 }
@@ -89,14 +87,37 @@ function Test-SupportedEngine([string]$exe) {
     } catch { return $false }
 }
 
-function Has-Mcp([string]$exe) {
-    $manifest = Mcp-DescriptorPath $exe
+function Test-EditorPlugin([string]$manifest, [string]$requiredModule) {
     if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { return $false }
     $plugin = [IO.Path]::GetDirectoryName($manifest)
-    foreach ($module in @('ModelContextProtocol','ModelContextProtocolEngine','ModelContextProtocolEditor')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $plugin "Binaries\Win64\UnrealEditor-$module.dll") -PathType Leaf)) { return $false }
-    }
-    return $true
+    try {
+        $descriptor = ReadJson $manifest
+        if ($descriptor -isnot [pscustomobject]) { return $false }
+        $found = $false
+        foreach ($module in @(Field $descriptor 'Modules' @())) {
+            if ((Field $module 'Type') -in @('Program','ServerOnly','CookedOnly')) { continue }
+            $platforms = @(Field $module 'PlatformAllowList' @())
+            $targets = @(Field $module 'TargetAllowList' @())
+            if (($platforms.Count -and 'Win64' -notin $platforms) -or 'Win64' -in @(Field $module 'PlatformDenyList' @()) -or
+                ($targets.Count -and 'Editor' -notin $targets) -or 'Editor' -in @(Field $module 'TargetDenyList' @())) { continue }
+            $name = Field $module 'Name'
+            if ($name -isnot [string] -or $name -notmatch '\A[A-Za-z0-9_]+\z') { return $false }
+            # Engine distributions can omit automation test binaries.
+            if ($name -match 'Tests$') { continue }
+            if (-not (Test-Path -LiteralPath (Join-Path $plugin "Binaries\Win64\UnrealEditor-$name.dll") -PathType Leaf)) { return $false }
+            if ($name -eq $requiredModule) { $found = $true }
+        }
+        return $found
+    } catch { return $false }
+}
+
+function Has-Mcp([string]$exe) {
+    return Test-EditorPlugin (Mcp-DescriptorPath $exe) 'ModelContextProtocol'
+}
+
+function Has-EditorToolset([string]$root) {
+    $manifest = Join-Path $root 'Engine\Plugins\Experimental\Toolsets\EditorToolset\EditorToolset.uplugin'
+    return Test-EditorPlugin $manifest 'EditorToolset'
 }
 
 function Initialize-Win32 {
@@ -302,17 +323,21 @@ function Has-ListenerOverrides([string]$root) {
     return $false
 }
 
+function New-ProjectDescriptor([string]$engineId) {
+    return [ordered]@{
+        FileVersion = 3; EngineAssociation = $engineId; Category = ''; Description = ''
+        # UE 5.9 can enable AllToolsets by default, pulling in ShellToolset and FileSystemToolset.
+        Plugins = @(@{ Name = 'ModelContextProtocol'; Enabled = $true },
+            @{ Name = 'EditorToolset'; Enabled = $true }, @{ Name = 'AllToolsets'; Enabled = $false })
+    }
+}
+
 function Write-NewProject([string]$path, $engine) {
+    $descriptor = New-ProjectDescriptor $engine.id
     # New-Item on an existing directory fails without -Force, including a competing creator.
     $dir = [IO.Path]::GetDirectoryName($path)
     New-Item -Path ([IO.Path]::GetDirectoryName($dir)) -Name ([IO.Path]::GetFileName($dir)) -ItemType Directory | Out-Null
     Assert-NoReparse $dir
-    $plugins = @(@{ Name = 'ModelContextProtocol'; Enabled = $true })
-    if ($engine.editorToolset) { $plugins += @{ Name = 'EditorToolset'; Enabled = $true } }
-    $descriptor = [ordered]@{
-        FileVersion = 3; EngineAssociation = $engine.id; Category = ''; Description = ''
-        Plugins = $plugins
-    }
     $stream = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     try {
         $bytes = [Text.Encoding]::UTF8.GetBytes(($descriptor | ConvertTo-Json -Depth 4))
@@ -395,10 +420,12 @@ function Invoke-Request($request) {
     $selected = @($engines | Where-Object { $_.id -ieq $id })
     if ($selected.Count -ne 1) { return Fail 'engine_selection_required' 'Choose a registered Unreal Engine installation with a compiled ModelContextProtocol plugin.' }
     $engine = $selected[0]
-    if (-not $create) {
+    if ($create) {
+        if (-not (Has-EditorToolset $engine.root)) { return Fail 'plugin_required' 'Install the compiled EditorToolset plugin in the selected engine first. No project was created.' }
+    } else {
         $plugins = @(Field $descriptor 'Plugins' @())
         $mcp = @($plugins | Where-Object { $null -ne $_ -and (Field $_ 'Name') -eq 'ModelContextProtocol' })
-        if (($mcp.Count -eq 0 -and -not $engine.mcpDefault) -or
+        if (($mcp.Count -eq 0 -and (-not $engine.mcpDefault -or (Field $descriptor 'DisableEnginePluginsByDefault' $false))) -or
             ($mcp.Count -gt 0 -and ($mcp.Count -ne 1 -or (Field $mcp[0] 'Enabled') -ne $true))) {
             return Fail 'plugin_required' 'Enable Unreal MCP (ModelContextProtocol) for this project first. No project files were changed.'
         }
@@ -426,7 +453,7 @@ function Invoke-Request($request) {
         if ($create) { return Fail 'created_not_started' "Project created at $path, but Unreal Editor could not start. Use Open existing project. $($_.Exception.Message)" }
         throw
     }
-    $project = To-Project ([pscustomobject]@{ path = $path; pid = $editorPid }) @()
+    $project = To-Project ([pscustomobject]@{ path = $path; pid = $editorPid; exe = $engine.exe }) @()
     return [ordered]@{ ok = $true; status = 'starting'; project = $project; port = $port }
 }
 

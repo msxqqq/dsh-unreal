@@ -5,7 +5,7 @@ export const inject = ['tools', 'unrealProjects'];
 
 const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const string = { type: 'string' };
-const names = { type: 'array', items: string };
+const names = { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 } };
 const argumentsObject = { type: 'object', additionalProperties: {} };
 const text = value => [{ type: 'text', text: JSON.stringify(value) }];
 const has = tool => ({ tool });
@@ -17,12 +17,12 @@ const tools = [
     object({ toolset_names: names, include_schemas: { type: 'boolean' } }, ['toolset_names']), has('describe_toolsets'), sends('describe_toolsets')],
   ['describe_tools', 'UE 5.9: describe qualified Toolset.Tool names or bare top-level tool names.',
     object({ tool_names: names }, ['tool_names']), has('describe_tools'), sends('describe_tools')],
-  ['call_tool', 'Call a tool discovered through Unreal Tool Search. For toolset tools, send toolset_name and the short tool_name.',
+  ['call_tool', 'Call a discovered tool. Use toolset_name and short tool_name on both versions; UE 5.9 also accepts a qualified tool_name alone. Omit toolset_name for top-level tools.',
     object({ toolset_name: string, tool_name: string, arguments: argumentsObject }, ['tool_name']), has('call_tool'),
     (client, args, signal) => client.callTool('call_tool', { ...args, arguments: args.arguments ?? {} }, signal)],
   ['call_native_tool', 'Call an exact native MCP name returned by mcp__ue__list_native_tools, including when Unreal Tool Search is disabled.',
     object({ name: string, arguments: argumentsObject }, ['name']), {},
-    (client, args, signal) => client.callTool(args.name, args.arguments ?? {}, signal)],
+    (client, args, signal) => client.callNativeTool(args.name, args.arguments ?? {}, signal)],
 ];
 
 export function apply(ctx) {

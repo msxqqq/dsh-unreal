@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { win32 as path } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const version = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 // Unreal's built-in MCP server responds with JSON even on builds omitting Content-Type.
@@ -143,6 +144,19 @@ export class UnrealMcp {
     if (!search && !(verifiedEngine && (identified || info.serverInfo?.name === '' || info.serverInfo?.name === 'unreal-mcp'))) {
       throw new Error('The endpoint does not expose a recognizable Unreal MCP tool catalog.');
     }
+    // UE 5.9 serves tools/list during startup, before the game thread accepts calls.
+    // Only probe the read-only meta-tool, never retry a user's tools/call.
+    if (search && target?.supportedEngine && identified && info.serverInfo?.name === 'unreal-mcp') {
+      for (;;) {
+        const probe = await this.callTool('list_toolsets', {}, signal);
+        if (!probe?.isError) break;
+        const reason = probe.content?.find(block => block.type === 'text')?.text ?? '';
+        if (!reason.startsWith('Not run: the Unreal Editor is running a slow task') || !signal) {
+          throw new Error(reason || 'Unreal MCP tool discovery failed.');
+        }
+        await delay(750, undefined, { signal });
+      }
+    }
   }
   async refreshTools(signal) {
     let page = await this.listTools({}, signal);
@@ -157,6 +171,7 @@ export class UnrealMcp {
     this.#advertised = advertised;
   }
   hasTool(name) { return this.#advertised.has(name); }
+  get hasSession() { return !!this.#session; }
   async listTools(params, signal) {
     const page = await this.request('tools/list', params, signal);
     if (!Array.isArray(page?.tools) || page.tools.some(tool => typeof tool?.name !== 'string' || !tool.name)) {
@@ -166,6 +181,11 @@ export class UnrealMcp {
   }
   callTool(name, args, signal) {
     return this.request('tools/call', { name, arguments: args }, signal);
+  }
+  async callNativeTool(name, args, signal) {
+    if (!this.hasTool(name)) await this.refreshTools(signal);
+    if (!this.hasTool(name)) throw new Error(`Tool "${name}" is not advertised by this editor. Check tools/list or use call_tool for Tool Search.`);
+    return this.callTool(name, args, signal);
   }
   async close(signal) {
     if (!this.#session) return;
