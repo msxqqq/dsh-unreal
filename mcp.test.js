@@ -48,6 +48,33 @@ test('Unreal JSON MCP handshake, session forwarding and tool call', async t => {
 const project = { path: 'D:\\Projects\\Game.uproject', pid: 42, supportedEngine: true };
 const instanceKey = 'com.epicgames.unrealengine/instance';
 
+test('5.9 waits for a slow startup task; native calls refresh missing names without speculative execution', async t => {
+  const calls = [];
+  let pages = 0;
+  const port = await serverFor(t, (_, response, body) => {
+    if (body.method === 'initialize') return result(response, body.id, {
+      protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'unreal-mcp' },
+      _meta: { [instanceKey]: { processId: 42, projectFile: project.path } },
+    });
+    if (body.method === 'notifications/initialized') return response.writeHead(202).end();
+    if (body.method === 'tools/list') {
+      const names = ++pages === 1 ? modernToolNames : ['EditorToolset.AssetToolset.Exists'];
+      return result(response, body.id, { tools: names.map(name => ({ name })) });
+    }
+    calls.push(body.params.name);
+    return result(response, body.id, calls.length === 1
+      ? { isError: true, content: [{ type: 'text', text: 'Not run: the Unreal Editor is running a slow task, which blocks editor tools.' }] }
+      : { content: [] });
+  });
+  const client = new UnrealMcp(port);
+  const signal = AbortSignal.timeout(5000);
+  await client.connect(signal, project);
+  await client.callNativeTool('EditorToolset.AssetToolset.Exists', { path: '/Game/X' }, signal);
+  await assert.rejects(client.callNativeTool('missing', {}, signal), /not advertised/);
+  assert.deepEqual(calls, ['list_toolsets', 'list_toolsets', 'EditorToolset.AssetToolset.Exists']);
+  assert.equal(client.hasTool('describe_tools'), false);
+});
+
 for (const version of ['5.8', '5.9']) {
   for (const search of [true, false]) {
     test(`UE ${version} ${search ? 'Tool Search' : 'native'} catalog, calls and resources`, async t => {

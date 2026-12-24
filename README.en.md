@@ -6,20 +6,21 @@ Connect to, open, or create Unreal projects from DeepSeek Harness on Windows. Th
 
 ## Requirements
 
-- DeepSeek Harness Desktop **0.2.2-rc.5** and Unreal Editor on the same PC.
+- DeepSeek Harness Desktop and Unreal Editor on the same PC. Background tool calls tested with DSH **0.3.0-rc.4** and UE **5.8.4 / 5.9.0**.
+- New projects enable `ModelContextProtocol` and `EditorToolset`, not `AllToolsets`. Existing project settings are left unchanged. Enable additional toolsets as needed.
 - Unreal Engine **5.8 or 5.9**. Enable `ModelContextProtocol` in existing projects. Both versions support native **Tool Search**, or direct tool discovery and calls with Tool Search off. For running editors using a custom MCP path, use **MCP connection options** (default: `/mcp`).
 
 ## Install and use
 
 ### Install
 
-In DeepSeek Harness, open **Settings → Plugins → Add plugin** and paste the installation package URL:
+In DeepSeek Harness, open **Settings → Plugins → Add plugin** and paste the following URL:
 
 ```text
-https://github.com/msxqqq/dsh-unreal/releases/download/v0.1.0/dsh-unreal-0.1.0.tgz
+https://github.com/msxqqq/dsh-unreal/releases/download/v0.1.1/dsh-unreal-0.1.1.tgz
 ```
 
-Alternatively, download the `.tgz` package from the [GitHub Release](https://github.com/msxqqq/dsh-unreal/releases/tag/v0.1.0) and select it under **Add plugin**.
+Alternatively, install the `.tgz` file from the [GitHub Release](https://github.com/msxqqq/dsh-unreal/releases/tag/v0.1.1). If prompted, fully quit and reopen DSH, then start a new Unreal session.
 
 ### Use
 

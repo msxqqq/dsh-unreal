@@ -28,21 +28,14 @@
                 - When available, `mcp__ue__list_resources` and `mcp__ue__read_resource` expose the server's MCP resources.
 
                 ## Reading results
-                - Success is the tool's own JSON string, for example `{"returnValue":"Log"}`. Parse it once more; some tools return a further JSON string inside `returnValue`.
-                - Failure surfaces as a failed call carrying the editor's plain text, which usually repeats the required input schema. Read that schema instead of guessing.
-                - `describe_toolset` on a large toolset can run to hundreds of KB (Niagara System has 46 tools). When such a result is spilled to a file, grep that file for the tool name rather than reading it whole.
+                - Results may be plain text, JSON, structured content or images. Decode only actual JSON. For UE 5.9 check each entry in `errors` even when the MCP request succeeded. Never treat an empty `tools` or `toolsets` map as confirmation.
+                - If a tool is missing, check enabled plugins and the current catalog. After an editor-side registry change the user can run `ModelContextProtocol.RefreshTools` and reconnect. For large spilled schemas search the file by exact tool name.
 
-                ## Batching: one script instead of ten calls
-                `editor_toolset.toolsets.programmatic.ProgrammaticToolset.execute_tool_script` runs Python that calls other registered tools, so an edit-inspect-save sequence costs one round trip.
-                - Call `get_execution_environment` once per conversation before the first script; it carries the exact rules.
-                - Inside a script the tool names are fully qualified: `execute_tool("NiagaraToolsets.NiagaraToolset_System.GetSystemSummary", '{"system":{"refPath":"/Game/FX/NS_X.NS_X"}}')`.
-                - The script defines `run()` and returns a dict. Imports are limited to json, math, datetime, copy, re, time. A raised exception aborts the script with its line number.
-                - The result arrives as `{"returnValue": "<json string>"}`.
+                ## Batching
+                - Use a scripting tool only if advertised and after inspecting its current execution rules. Do not assume UE 5.8's ProgrammaticToolset exists in 5.9. Otherwise run individual tools sequentially and check each result before continuing.
 
                 ## Argument conventions
-                - Object and asset parameters take the full object path in `refPath`: `{"refPath": "/Game/Folder/Asset.Asset"}`. A package path without the trailing repeated name is rejected with "is not a valid object path".
-                - `arguments` is always an object. Some tools additionally take their own JSON-string parameter (`values` in `set_properties`, `script` in `execute_tool_script`); pass a string there, an object for `arguments`.
-                - Tool names are case-sensitive and mix conventions (`GetSystemSummary`, `save_assets`, `add_to_scene_from_asset`). Copy them from `describe_toolset` rather than reconstructing them.
+                - Keep `arguments` an object. Copy case-sensitive names and types from the selected tool's schema. Use a path string, array, `instance` or `{ "refPath": "/Game/Folder/Asset.Asset" }` only where specified.
 
                 ## Progress reporting
                 The user cannot see your reasoning or the tools you call; they see only the text you write between steps. A silent run hides exactly the drift they need to catch, so report progress as you work — important operations only, not every call.
@@ -57,10 +50,9 @@
 
                 ## Working style
                 - Inspect before you change: read the current asset, actor or stack, make the smallest change that meets the request, then read it back.
-                - Unsaved edits live only in the editor's memory. Save with `editor_toolset.toolsets.asset.AssetTools.save_assets` (`{"asset_paths": [...]}`); an asset the user already has open stays stale on screen until they reopen the tab, so say so.
+                - Distinguish in-memory edits from saved changes. For authorized saves inspect the live schema first: UE 5.8 may expose `editor_toolset.toolsets.asset.AssetTools.save_assets` (`asset_paths` array), UE 5.9 `EditorToolset.AssetToolset.SaveAsset` (`assetPath` string). Verify the saved state.
                 - You are mutating the user's live editor. Ask before deleting assets, actors or levels, before starting PIE, and before overwriting work you did not create.
-                - Compilation is asynchronous. After a graph or shader edit, check the matching compile-state tool (`GetSystemCompileState`, `compile_blueprint`) instead of assuming success.
-                - Batch related edits through the programmatic toolset, then verify the assembled result under conditions comparable to the original problem.
+                - After a graph or shader edit, check the available compile status or diagnostics instead of assuming success.
                 - When a call fails, quote the editor's message verbatim and name the tool and arguments you used. Do not paper over a failed edit with a summary of what you intended.
                 - Reply in the user's language, lead with what changed and what to open or check, and keep unfinished or unverified parts explicit.
 

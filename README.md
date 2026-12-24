@@ -6,20 +6,21 @@
 
 ## 环境要求
 
-- DeepSeek Harness Desktop **0.2.2-rc.5**，与 Unreal Editor 运行在同一台电脑上。
+- DeepSeek Harness Desktop 与 Unreal Editor 运行在同一台电脑上。本次后台工具调用验证环境：DSH **0.3.0-rc.4**、UE **5.8.4 / 5.9.0**。
+- 新建工程启用 `ModelContextProtocol` 和 `EditorToolset`，不自动启用 `AllToolsets`。已有工程的插件配置不会改写；缺少特定工具时请按需启用对应工具集。
 - Unreal Engine **5.8 或 5.9**。已有工程需启用 `ModelContextProtocol` 插件。支持两版原生的 **Tool Search**，也支持关闭后直接发现和调用工具。已运行的编辑器若使用自定义 MCP 路径，可在「MCP 连接选项」中填写（默认 `/mcp`）。
 
 ## 安装和使用
 
 ### 安装
 
-在 DeepSeek Harness 中打开「设置 → 插件 → 添加插件」，粘贴以下安装包地址：
+在 DeepSeek Harness「设置 → 插件 → 添加插件」中粘贴以下地址：
 
 ```text
-https://github.com/msxqqq/dsh-unreal/releases/download/v0.1.0/dsh-unreal-0.1.0.tgz
+https://github.com/msxqqq/dsh-unreal/releases/download/v0.1.1/dsh-unreal-0.1.1.tgz
 ```
 
-也可从 [GitHub Release](https://github.com/msxqqq/dsh-unreal/releases/tag/v0.1.0) 下载安装包，然后在「添加插件」中选择本地 `.tgz` 文件。
+也可从 [GitHub Release](https://github.com/msxqqq/dsh-unreal/releases/tag/v0.1.1) 下载 `.tgz` 文件后本地安装。若提示需要重启，请完全退出并重新打开 DSH，然后新建 Unreal 会话。
 
 ### 使用
 
