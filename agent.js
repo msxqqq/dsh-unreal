@@ -1,7 +1,8 @@
 import { fromHost } from './runtime.js';
 const { createMcpToolDefinition } = await fromHost('@deepseek-ai/dsh-mcp-client');
+const { AgentToolRegistry } = await fromHost('@deepseek-ai/dsh-tools/pipeline');
 
-export const inject = ['tools', 'unrealProjects'];
+export const inject = ['tools', 'agents', 'unrealProjects'];
 
 const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const string = { type: 'string' };
@@ -10,6 +11,7 @@ const argumentsObject = { type: 'object', additionalProperties: {} };
 const text = value => [{ type: 'text', text: JSON.stringify(value) }];
 const has = tool => ({ tool });
 const sends = name => (client, args, signal) => client.callTool(name, args, signal);
+const jsonResult = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
 const tools = [
   ['list_toolsets', 'List Unreal Editor toolsets in the selected project.', object({}), has('list_toolsets'), sends('list_toolsets')],
   ['describe_toolset', 'UE 5.8: get the schemas and names for one toolset.', object({ toolset_name: string }, ['toolset_name']), has('describe_toolset'), sends('describe_toolset')],
@@ -28,20 +30,26 @@ const tools = [
 export function apply(ctx) {
   const projects = ctx.get('unrealProjects');
   const withClient = (exec, operation) => projects.useClient(exec.agent, exec.signal, operation);
-  function registerJson(name, description, parameters, condition, run) {
-    ctx.tools.register({ name, description, parameters, timeoutMs: 180_000,
-      output: { schema: { type: 'object' }, render: (_args, value) => text(value) },
-      execute: (args, exec) => withClient(exec, (client, signal) => run(client, args, signal)),
-    }, { when: ({ agent }) => projects.visible(agent, condition) });
+  const registry = new AgentToolRegistry();
+  const conditions = new Map();
+  function register(definition, condition) {
+    ctx.effect(() => registry.register({ ...definition, host: 'independent' }), `unreal-tool: ${definition.name}`);
+    conditions.set(definition.name, condition);
   }
-  ctx.tools.register({
+  register({
     name: 'unreal_project_status',
     description: 'Read the current conversation’s Unreal MCP project selection and connection status. Project selection or launching an editor requires the user’s toolbar action.',
     parameters: object({}),
     output: { schema: { type: 'object' }, render: (_args, value) => text(value) },
     async execute(_args, exec) { return projects.perform(exec.agent, { action: 'status' }, exec.signal); },
     isConcurrencySafe: () => true,
-  });
+  }, null);
+  function registerJson(name, description, parameters, condition, run) {
+    register({ ...createMcpToolDefinition(ctx, {
+      name, rawName: name, description, inputSchema: parameters,
+      call: (args, exec) => withClient(exec, async (client, signal) => jsonResult(await run(client, args, signal))),
+    }), timeoutMs: 180_000 }, condition);
+  }
   for (const [name, description, inputSchema, condition, run] of tools) {
     const definition = createMcpToolDefinition(ctx, {
       name: `mcp__ue__${name}`, rawName: name, description, inputSchema,
@@ -58,7 +66,7 @@ export function apply(ctx) {
         return result;
       }),
     });
-    ctx.tools.register({ ...definition, timeoutMs: 180_000 }, { when: ({ agent }) => projects.visible(agent, condition) });
+    register({ ...definition, timeoutMs: 180_000 }, condition);
   }
   registerJson('mcp__ue__list_native_tools', 'Read the selected Unreal server’s live tools/list catalog and input schemas. Pass nextCursor back as cursor to get the next page.',
     object({ cursor: string }), {}, (client, args, signal) => client.listTools(args, signal));
@@ -66,4 +74,19 @@ export function apply(ctx) {
     object({ cursor: string }), { capability: 'resources' }, (client, args, signal) => client.request('resources/list', args, signal));
   registerJson('mcp__ue__read_resource', 'Read a URI returned by the selected Unreal MCP server’s resource list.',
     object({ uri: string }, ['uri']), { capability: 'resources' }, (client, args, signal) => client.request('resources/read', args, signal));
+  ctx.tools.include(registry);
+  const sync = agent => registry.set(agent, [...conditions]
+    .filter(([, condition]) => condition === null || projects.visible(agent, condition))
+    .map(([name]) => name));
+  const syncAll = () => {
+    for (const agent of ctx.agents.list()) sync(agent);
+  };
+  syncAll();
+  ctx.effect(() => projects.watch(syncAll), 'unreal-tools: connection changes');
+  ctx.on('agent/created', ({ agent }) => sync(agent));
+  ctx.on('session/event', (session, event) => {
+    if (event.type !== 'agent-preset/selected') return;
+    const agent = ctx.agents.get(session.id);
+    if (agent) sync(agent);
+  });
 }

@@ -56,6 +56,7 @@ class UnrealProjects extends TypertRemoteService {
     super(ctx, 'unrealProjects');
     markAction.call(this);
     this.state = new WeakMap();
+    this.watchers = new Set();
     this.editorQueues = new Map();
     this.preparing = false;
     this.lifetime = new AbortController();
@@ -92,6 +93,15 @@ class UnrealProjects extends TypertRemoteService {
       this.state.set(agent, state);
     }
     return state;
+  }
+  watch(listener) {
+    this.watchers.add(listener);
+    return () => this.watchers.delete(listener);
+  }
+  changed() {
+    for (const listener of [...this.watchers]) {
+      try { listener(); } catch (error) { this.ctx.logger?.warn('unreal: failed to update available tools: %o', error); }
+    }
   }
   view(state) {
     const pending = state.pending;
@@ -183,6 +193,7 @@ class UnrealProjects extends TypertRemoteService {
     const old = state.binding;
     const client = state.client;
     state.binding = state.pending = state.client = null;
+    if (old) this.changed();
     if (old && client) {
       const signal = AbortSignal.timeout(4000);
       void verifyTarget(old, signal).then(result => {
@@ -238,6 +249,7 @@ class UnrealProjects extends TypertRemoteService {
             ...(intent.endpointPath ? { endpointPath: intent.endpointPath } : {}) };
           state.checkedAt = Date.now();
           state.pending = null;
+          this.changed();
           return;
         } catch (error) {
           ++invalid;

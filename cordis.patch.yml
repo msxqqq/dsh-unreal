@@ -56,6 +56,9 @@
                 - When a call fails, quote the editor's message verbatim and name the tool and arguments you used. Do not paper over a failed edit with a summary of what you intended.
                 - Reply in the user's language, lead with what changed and what to open or check, and keep unfinished or unverified parts explicit.
 
+          - id: progress-updates
+            name: '@deepseek-ai/dsh-progress-updates'
+
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -84,6 +87,18 @@
 
           - id: tool-jobs
             name: '@deepseek-ai/dsh-tool-jobs'
+
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js "(function () { const p = process.getBuiltinModule('node:path'); const m = process.getBuiltinModule('node:module'); const candidates = [process.env.DSH_INSTALL_DIR && p.join(process.env.DSH_INSTALL_DIR, 'package.json'), process.resourcesPath && p.join(process.resourcesPath, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'package.json')].filter(Boolean); for (const candidate of candidates) { try { return p.join(p.dirname(m.createRequire(candidate).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills'); } catch {} } throw new Error('Cannot locate @deepseek-ai/dsh-agent-preset'); })()"
+
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
 
           - id: command-goal
             name: '@deepseek-ai/dsh-command-goal'
@@ -131,35 +146,22 @@
                   headChars: 8000
                   tailChars: 2000
 
-          - id: delegation
-            name: cordis:group
-            group: true
-            isolate:
-              workflowEngine: true
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
             config:
-              # list_agents is registered by the control plugin itself since 0.2.2;
-              # the old `dsh-tool-subagent-control/list-agents` subpath no longer
-              # exists and made the whole preset fail to mount.
-              - id: tool-subagent-control
-                name: '@deepseek-ai/dsh-tool-subagent-control'
-              - id: tool-subagent
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: spawn
-                  toolName: subagent
-                  modelSelection: true
-                  modelDiscovery: true
-              - id: tool-subagent-fork
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: fork
-                  toolName: subagent_fork
-              - id: workflow-ptc
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                config:
-                  provider: spawn
-              - id: tool-workflow
-                name: '@deepseek-ai/dsh-tool-workflow'
+              interrupt: false
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              modelDiscovery: true
+          - id: tool-subagent-fork
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: fork
+              toolName: subagent_fork
 
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
@@ -175,8 +177,22 @@
               fetch: true
               searchTimeoutMs: 60000
 
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
+
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: !!js "!ctx.get('profileContext')"
+
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: true
 
           - id: unreal-project-tools
             name: '@local/dsh-unreal-mcp-preset/agent'
