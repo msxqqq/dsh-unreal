@@ -24,7 +24,7 @@ window.__ModuleLoader__.load({
         unavailable: 'Project service unavailable',
         unavailableHelp: 'Use the local Harness desktop session and try Refresh.',
         actionFailed: 'The Unreal project action failed.',
-        switchHelp: 'Disconnect this session before choosing a different project. Disconnecting does not close Unreal Editor.',
+        switchHelp: 'Choosing another project replaces this conversation’s connection. Unreal Editor stays open.',
         engine: 'Unreal Engine installation', engineAuto: 'Automatic', noEngines: 'No compatible Unreal Engine installation was detected. You can still connect to a running editor.',
         browse: 'Browse…', browseProject: 'Browse for a .uproject file', browseDirectory: 'Browse for a project folder',
         browsing: 'Waiting for the Windows file picker…', browseFailed: 'Could not use the Windows file picker.',
@@ -56,7 +56,7 @@ window.__ModuleLoader__.load({
         unavailable: '无法访问工程服务',
         unavailableHelp: '请使用本机 Harness 桌面会话，然后点击刷新重试。',
         actionFailed: 'Unreal 工程操作失败。',
-        switchHelp: '要选择其他工程，请先断开此会话的连接。断开连接不会关闭 Unreal 编辑器。',
+        switchHelp: '选择其他工程会直接替换此会话的连接。不会关闭 Unreal 编辑器。',
         engine: 'Unreal 引擎版本', engineAuto: '自动选择', noEngines: '未检测到兼容的 Unreal 引擎。你仍然可以连接正在运行的编辑器。',
         browse: '浏览…', browseProject: '浏览并选择 .uproject 文件', browseDirectory: '浏览并选择工程文件夹',
         browsing: '正在等待 Windows 选择窗口…', browseFailed: '无法使用 Windows 选择窗口。',
@@ -315,7 +315,7 @@ window.__ModuleLoader__.load({
       const currentMeta = currentProject && projectMeta(currentProject,
         isPort(currentProject.port) ? t('port', { port: currentProject.port }) : '');
       const nameError = invalid === 'invalidName' || invalid === 'reservedName';
-      const editingDisabled = busy || switching || Boolean(binding);
+      const editingDisabled = busy || switching;
       const launchDisabled = editingDisabled || !engines.length || unavailable;
       const createPreview = validLocalDirectory(directory.trim()) && !projectNameError(name)
         ? createPath(directory.trim(), name) : '';
@@ -436,7 +436,7 @@ window.__ModuleLoader__.load({
               return h('li', { key: `${project.pid}:${project.path}` },
                 h('div', { className: 'dsh-unreal-detail' }, h('strong', null, projectName(project)),
                   meta(project.path), meta(projectMeta(project, ports.length ? t('ports', { ports: ports.join(', ') }) : ''))),
-                h('button', { type: 'button', disabled: busy || connected || switching || Boolean(binding) || unavailable,
+                h('button', { type: 'button', disabled: busy || connected || switching || unavailable,
                   'aria-label': connected ? undefined : t('connectTo', { name: projectName(project), pid: project.pid }),
                   onClick: () => { setInvalid(''); void run('connect', { path: project.path, pid: project.pid,
                      ...(endpointPath.trim() ? { endpointPath: endpointPath.trim() } : {}) }); } },

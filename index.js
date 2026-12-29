@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { win32 as path } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { UnrealMcp, validMcpPath } from './mcp.js';
 import { fromHost } from './runtime.js';
 import { newProjectPath, suggestProjectName, validDirectory, validProjectName } from './project-paths.js';
@@ -17,12 +18,21 @@ const projectPath = value => typeof value === 'string' && value.length <= 2048 &
   /\.uproject$/i.test(value) && validDirectory(value);
 const pid = value => Number.isInteger(value) && value > 0 && value <= 0x7fffffff;
 const fields = {
-  discover: [], status: [], disconnect: [], connect: ['path', 'pid', 'endpointPath'],
-  create: ['directory', 'name', 'engineId'], open: ['path', 'engineId'], browse: ['mode', 'path'],
+  discover: [], status: [], disconnect: [], connect: ['path', 'pid', 'endpointPath', 'engineId'],
+  create: ['directory', 'name', 'engineId'], open: ['path', 'engineId', 'endpointPath'], browse: ['mode', 'path'],
 };
+const toolActions = new Set(['discover', 'status', 'disconnect', 'connect', 'open']);
 const waitLimit = 4 * 60 * 1000;
+const toolWaitLimit = 45 * 1000;
 const newState = () => ({ binding: null, pending: null, client: null, locked: false, checkedAt: 0, tracked: false, timer: null });
 const verifyTarget = (target, signal) => worker({ action: 'verify', path: target.path, pid: target.pid, port: target.port }, signal);
+
+function validateTarget(input) {
+  if ((input.action === 'connect' || input.action === 'open') && !projectPath(input.path)) throw new Error('Enter an absolute local .uproject path.');
+  if (input.action === 'connect' && !pid(input.pid)) throw new Error('Select a detected Unreal Editor process.');
+  if (input.endpointPath !== undefined && !validMcpPath(input.endpointPath)) throw new Error('Enter an MCP path on the local editor, not a full URL.');
+  if (input.engineId !== undefined && (typeof input.engineId !== 'string' || input.engineId.length > 128)) throw new Error('Invalid Unreal Engine selection.');
+}
 
 function validate(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
@@ -31,13 +41,19 @@ function validate(input) {
       Object.keys(input).some(key => !['sessionId', 'action', ...fields[input.action]].includes(key))) {
     throw new Error('Invalid Unreal project request.');
   }
-  if ((input.action === 'connect' || input.action === 'open') && !projectPath(input.path)) throw new Error('Enter an absolute local .uproject path.');
-  if (input.action === 'connect' && !pid(input.pid)) throw new Error('Select a detected Unreal Editor process.');
-  if (input.endpointPath !== undefined && !validMcpPath(input.endpointPath)) throw new Error('Enter an MCP path on the local editor, not a full URL.');
+  validateTarget(input);
   if (input.action === 'create' && !validProjectName(input.name)) throw new Error('Use 1–20 letters, digits, or underscores, starting with a letter. Reserved platform names are not accepted.');
   if (input.action === 'create' && input.directory !== undefined && !validDirectory(input.directory)) throw new Error('Enter an absolute local folder path.');
   if (input.action === 'browse' && (!['project', 'directory'].includes(input.mode) || (input.path !== undefined && !(input.mode === 'project' ? projectPath(input.path) : validDirectory(input.path))))) throw new Error('Invalid Unreal project picker request.');
-  if (input.engineId !== undefined && (typeof input.engineId !== 'string' || input.engineId.length > 128)) throw new Error('Invalid Unreal Engine selection.');
+}
+
+function validateTool(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+      !toolActions.has(input.action) ||
+      Object.keys(input).some(key => !['action', ...fields[input.action]].includes(key))) {
+    throw new Error('Invalid Unreal project request.');
+  }
+  validateTarget(input);
 }
 
 async function worker(input, signal, picker = false) {
@@ -51,7 +67,7 @@ async function worker(input, signal, picker = false) {
   return JSON.parse(stdout.replace(/^\uFEFF/, ''));
 }
 
-class UnrealProjects extends TypertRemoteService {
+export class UnrealProjects extends TypertRemoteService {
   constructor(ctx) {
     super(ctx, 'unrealProjects');
     markAction.call(this);
@@ -86,6 +102,44 @@ class UnrealProjects extends TypertRemoteService {
     }
   }
 
+  // Agent tools execute while their own turn is running. They are registered as
+  // exclusive tools, so the host may rebind this conversation's editor without
+  // racing another tool call from the same Agent.
+  async toolAction(agent, input, signal) {
+    try {
+      validateTool(input);
+      if (!agent || this.ctx.agents.get(agent.id) !== agent || this.ctx.agentPresets.presetForSession(agent.session) !== 'unreal') {
+        return fail('Open a session in Unreal mode first.');
+      }
+      signal?.throwIfAborted();
+      const result = await this.perform(agent, input, signal, { allowActive: true });
+      if (!result.ok || !['connect', 'open'].includes(input.action) || !result.pending ||
+          !['starting', 'manual_start_required'].includes(result.pending.status)) return result;
+      return await this.waitForTarget(agent, signal);
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason;
+      return fail(message(error));
+    }
+  }
+
+  async waitForTarget(agent, signal) {
+    const state = this.state.get(agent);
+    if (!state) return fail('The Unreal project selection changed.');
+    const target = state.pending;
+    const deadline = Date.now() + toolWaitLimit;
+    for (;;) {
+      const pending = state.pending;
+      if (!pending || pending !== target || !['starting', 'manual_start_required'].includes(pending.status)) {
+        return this.view(state);
+      }
+      if (this.ctx.agents.get(agent.id) !== agent || this.ctx.agentPresets.presetForSession(agent.session) !== 'unreal') {
+        return fail('The conversation changed while connecting the Unreal project.');
+      }
+      if (Date.now() >= deadline) return this.view(state);
+      await delay(Math.min(200, Math.max(0, deadline - Date.now())), undefined, { signal });
+    }
+  }
+
   sessionState(agent) {
     let state = this.state.get(agent);
     if (!state) {
@@ -112,7 +166,7 @@ class UnrealProjects extends TypertRemoteService {
     } : null };
   }
 
-  async perform(agent, input, signal) {
+  async perform(agent, input, signal, { allowActive = false } = {}) {
     signal = AbortSignal.any([signal ?? this.lifetime.signal, this.lifetime.signal]);
     const state = this.sessionState(agent);
     if (input.action === 'status') {
@@ -149,7 +203,7 @@ class UnrealProjects extends TypertRemoteService {
         return { ...result, ...(defaultName ? { defaultName } : {}) };
       } finally { this.browsing = false; }
     }
-    if (agent.status !== 'idle') return fail('Wait for this conversation to finish before changing its Unreal project.');
+    if (!allowActive && agent.status !== 'idle') return fail('Wait for this conversation to finish before changing its Unreal project.');
     if (state.locked) return fail('Another Unreal project action is already in progress for this conversation.');
     if (input.action === 'disconnect') {
       this.reset(state);
@@ -172,7 +226,8 @@ class UnrealProjects extends TypertRemoteService {
       } finally { this.preparing = false; }
       signal.throwIfAborted();
       if (!result.ok && !['manual_start_required', 'restart_required'].includes(result.status)) return result;
-      if (this.ctx.agents.get(agent.id) !== agent || this.ctx.agentPresets.presetForSession(agent.session) !== 'unreal' || agent.status !== 'idle') {
+      if (this.ctx.agents.get(agent.id) !== agent || this.ctx.agentPresets.presetForSession(agent.session) !== 'unreal' ||
+          (!allowActive && agent.status !== 'idle')) {
         return fail('The conversation changed while preparing the project. No tool target was changed.');
       }
       this.reset(state);
