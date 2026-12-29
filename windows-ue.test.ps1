@@ -8,8 +8,8 @@ $null = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PS
 if ($errors) { throw ($errors -join "`n") }
 Set-StrictMode -Version 2
 $functions = $ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -in @(
-    'Field','To-Project','Test-SupportedEngine','Get-EditorArguments','Mcp-DescriptorPath','Test-EditorPlugin',
-    'Has-Mcp','Has-EditorToolset','New-ProjectDescriptor','Split-CommandLine') }
+    'Field','LocalPath','ProjectPath','Resolve-ProjectPath','To-Project','Test-SupportedEngine','Get-EditorArguments','Mcp-DescriptorPath','Test-EditorPlugin',
+    'Has-Mcp','Has-EditorToolset','New-ProjectDescriptor','Split-CommandLine','Get-Editors') }
 . ([scriptblock]::Create(($functions | ForEach-Object { $_.Extent.Text }) -join "`n"))
 $editor = [pscustomobject]@{ pid = 42; path = 'C:\Projects\Game.uproject'; preferredPort = 18000 }
 function Listener($address, $port, $owner) {
@@ -64,4 +64,28 @@ if (-not (Has-EditorToolset $root)) { throw 'EditorToolset not detected.' }
 $project = New-ProjectDescriptor '5.9' | ConvertTo-Json -Depth 4 | ConvertFrom-Json
 if ($project.EngineAssociation -ne '5.9' -or ($project.Plugins.Name -join ',') -cne 'ModelContextProtocol,EditorToolset,AllToolsets' -or
     ($project.Plugins.Enabled -join ',') -cne 'True,True,False') { throw 'Wrong plugins for new project.' }
-'Windows scripts parse; exclusive loopback, UE 5.8/5.9 flags, module validation and new project toolsets passed.'
+
+# Some launchers pass the project path relative to UnrealEditor.exe's directory.
+$relativeExe = 'C:\MockUE2\Engine\Binaries\Win64\UnrealEditor.exe'
+$relativeDir = 'C:\MockUE2\Engine\Binaries\Win64'
+$relativeProject = 'C:\Work\Game\Game.uproject'
+$relativeArg = '..\..\..\..\Work\Game\Game.uproject'
+$files[$relativeProject] = $true
+$fixtureCommandLine = '"' + $relativeExe + '" ' + $relativeArg + ' -SecondBinaries'
+function Get-CimInstance($Filter) {
+    [pscustomobject]@{ ProcessId = 4242; ExecutablePath = $relativeExe; CommandLine = $fixtureCommandLine }
+}
+$rows = @(Get-Editors)
+if ($rows.Count -ne 1 -or $rows[0].path -cne $relativeProject -or $rows[0].exe -cne $relativeExe -or $rows[0].headless) {
+    throw 'Relative project path from the editor command line was not resolved.'
+}
+$fixtureCommandLine = '"' + $relativeExe + '" -project=' + $relativeArg + ' -SecondBinaries'
+$rows = @(Get-Editors)
+if ($rows.Count -ne 1 -or $rows[0].path -cne $relativeProject) { throw 'Relative -project= argument was not resolved.' }
+if ((Resolve-ProjectPath '\Work\Game\Game.uproject' $relativeDir) -or (Resolve-ProjectPath 'C:Work\Game\Game.uproject' $relativeDir)) {
+    throw 'An ambiguous root-relative or drive-relative path was accepted.'
+}
+$files.Remove($relativeProject)
+$fixtureCommandLine = '"' + $relativeExe + '" ' + $relativeArg + ' -SecondBinaries'
+if (@(Get-Editors)[0].path) { throw 'A relative project path that does not exist was accepted.' }
+'Windows scripts parse; exclusive loopback, UE 5.8/5.9 flags, module validation, relative editor projects and new project toolsets passed.'
