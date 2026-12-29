@@ -38,11 +38,47 @@ export function apply(ctx) {
   }
   register({
     name: 'unreal_project_status',
-    description: 'Read the current conversation’s Unreal MCP project selection and connection status. Project selection or launching an editor requires the user’s toolbar action.',
+    description: 'Read the current conversation’s Unreal MCP project binding and connection status. Call this after switching projects or when MCP tools are missing.',
     parameters: object({}),
     output: { schema: { type: 'object' }, render: (_args, value) => text(value) },
     async execute(_args, exec) { return projects.perform(exec.agent, { action: 'status' }, exec.signal); },
     isConcurrencySafe: () => true,
+  }, null);
+  register({
+    name: 'unreal_project_discover',
+    description: 'List Unreal Editors currently running on this Windows host, available Unreal Engine installations, the workspace folder, and this conversation’s current binding. Use it before unreal_project_connect to choose a project path and PID. Does not change the binding.',
+    parameters: object({}),
+    output: { schema: { type: 'object' }, render: (_args, value) => text(value) },
+    async execute(_args, exec) { return projects.toolAction(exec.agent, { action: 'discover' }, exec.signal); },
+    isConcurrencySafe: () => true,
+  }, null);
+  register({
+    name: 'unreal_project_connect',
+    description: 'Bind this conversation to an Unreal project, replacing any current binding. Pass the absolute local .uproject path. Pass pid from unreal_project_discover to target a specific running editor, or omit it to use the only matching running editor or open the project with a compatible Unreal Engine when none is running. Does not close other editors. Waits briefly for MCP readiness and returns the binding or pending status. After switching, re-check the available MCP tools and schemas because the engine version or project may differ. If the result is still pending or reports an error, relay the status and check unreal_project_status before assuming the switch succeeded.',
+    parameters: object({
+      path: { type: 'string', description: 'Absolute local path ending in .uproject.' },
+      pid: { type: 'integer', description: 'PID of the running Unreal Editor to bind. Omit to use the only running editor or launch the project.' },
+      endpointPath: { type: 'string', description: 'MCP HTTP path on the local editor, such as /mcp.' },
+      engineId: { type: 'string', description: 'Unreal Engine installation id to use when the project is not already running.' },
+    }, ['path']),
+    output: { schema: { type: 'object' }, render: (_args, value) => text(value) },
+    async execute(args, exec) {
+      return projects.toolAction(exec.agent, {
+        action: args.pid === undefined ? 'open' : 'connect',
+        path: args.path,
+        ...(args.pid !== undefined ? { pid: args.pid } : {}),
+        ...(args.endpointPath !== undefined ? { endpointPath: args.endpointPath } : {}),
+        ...(args.engineId !== undefined ? { engineId: args.engineId } : {}),
+      }, exec.signal);
+    },
+    timeoutMs: 120_000,
+  }, null);
+  register({
+    name: 'unreal_project_disconnect',
+    description: 'Clear this conversation’s Unreal project binding and end its MCP session. Does not close Unreal Editor or affect other conversations.',
+    parameters: object({}),
+    output: { schema: { type: 'object' }, render: (_args, value) => text(value) },
+    async execute(_args, exec) { return projects.toolAction(exec.agent, { action: 'disconnect' }, exec.signal); },
   }, null);
   function registerJson(name, description, parameters, condition, run) {
     register({ ...createMcpToolDefinition(ctx, {

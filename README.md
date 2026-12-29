@@ -17,17 +17,19 @@
 在 DeepSeek Harness「设置 → 插件 → 添加插件」中粘贴以下地址：
 
 ```text
-https://github.com/msxqqq/dsh-unreal/releases/download/v0.2.0/dsh-unreal-0.2.0.tgz
+https://github.com/msxqqq/dsh-unreal/releases/download/v0.2.1/dsh-unreal-0.2.1.tgz
 ```
 
-也可从 [GitHub Release](https://github.com/msxqqq/dsh-unreal/releases/tag/v0.2.0) 下载 `.tgz` 文件后本地安装。若提示需要重启，请完全退出并重新打开 DSH，然后新建 Unreal 会话。
+也可从 [GitHub Release](https://github.com/msxqqq/dsh-unreal/releases/tag/v0.2.1) 下载 `.tgz` 文件后本地安装。若提示需要重启，请完全退出并重新打开 DSH，然后新建 Unreal 会话。
 
 ### 使用
 
 1. 新建会话，选择 **Unreal 模式**。点击「工作区内修改」旁的 **Unreal 工程**，连接正在运行的工程、浏览打开 `.uproject`，或在指定目录新建空白工程。
 2. 由 DSH 打开的编辑器会尝试自动启动 MCP。已打开的编辑器若未启动 MCP，请在 Unreal 的 **Output Log** 命令栏运行界面提示的 `ModelContextProtocol.StartServer <端口>`，然后等待 DSH 自动连接。
 
-连接成功后，按钮会显示工程名。连接按会话隔离；断开连接不会关闭编辑器。
+连接成功后，按钮会显示工程名。连接按会话隔离；已连接时可以直接选择其他工程、打开工程或新建工程来替换当前会话的连接，无需先断开。断开或切换不会关闭编辑器。
+
+AI 也可以直接切换当前会话绑定的工程：`unreal_project_discover` 列出正在运行的编辑器和可用引擎，`unreal_project_connect` 用 `.uproject` 路径（可选 `pid`、`engineId`、`endpointPath`）连接或切换工程，`unreal_project_disconnect` 清除绑定。切换工程不会关闭其他编辑器，也不会影响其他会话。
 
 ### 界面截图
 
