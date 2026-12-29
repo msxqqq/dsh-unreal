@@ -17,10 +17,10 @@ Connect to, open, or create Unreal projects from DeepSeek Harness on Windows. Th
 In DeepSeek Harness, open **Settings → Plugins → Add plugin** and paste the following URL:
 
 ```text
-https://github.com/msxqqq/dsh-unreal/releases/download/v0.2.1/dsh-unreal-0.2.1.tgz
+https://github.com/msxqqq/dsh-unreal/releases/download/v0.2.2/dsh-unreal-0.2.2.tgz
 ```
 
-Alternatively, install the `.tgz` file from the [GitHub Release](https://github.com/msxqqq/dsh-unreal/releases/tag/v0.2.1). If prompted, fully quit and reopen DSH, then start a new Unreal session.
+Alternatively, install the `.tgz` file from the [GitHub Release](https://github.com/msxqqq/dsh-unreal/releases/tag/v0.2.2). If prompted, fully quit and reopen DSH, then start a new Unreal session.
 
 ### Use
 

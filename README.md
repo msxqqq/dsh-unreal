@@ -17,10 +17,10 @@
 在 DeepSeek Harness「设置 → 插件 → 添加插件」中粘贴以下地址：
 
 ```text
-https://github.com/msxqqq/dsh-unreal/releases/download/v0.2.1/dsh-unreal-0.2.1.tgz
+https://github.com/msxqqq/dsh-unreal/releases/download/v0.2.2/dsh-unreal-0.2.2.tgz
 ```
 
-也可从 [GitHub Release](https://github.com/msxqqq/dsh-unreal/releases/tag/v0.2.1) 下载 `.tgz` 文件后本地安装。若提示需要重启，请完全退出并重新打开 DSH，然后新建 Unreal 会话。
+也可从 [GitHub Release](https://github.com/msxqqq/dsh-unreal/releases/tag/v0.2.2) 下载 `.tgz` 文件后本地安装。若提示需要重启，请完全退出并重新打开 DSH，然后新建 Unreal 会话。
 
 ### 使用
 

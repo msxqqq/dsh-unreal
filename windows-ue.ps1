@@ -25,6 +25,19 @@ function ProjectPath([string]$path) {
     return $full
 }
 
+function Resolve-ProjectPath([string]$path, [string]$baseDirectory) {
+    if (-not $path) { return $null }
+    try {
+        if ($path -match '^[A-Za-z]:[\\/]') { return ProjectPath $path }
+        # Some launchers pass a relative .uproject path while starting the editor
+        # from its Binaries\Win64 directory. Resolve that form against the editor
+        # executable's directory; rooted-without-drive and drive-relative paths
+        # remain unidentified because their base cannot be established here.
+        if ($path -match '^[\\/]' -or $path -match '^[A-Za-z]:' -or -not $baseDirectory) { return $null }
+        return ProjectPath (Join-Path (LocalPath $baseDirectory) $path)
+    } catch { return $null }
+}
+
 function ReadJson([string]$path) {
     return (Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json)
 }
@@ -214,6 +227,9 @@ function Get-EditorEnvironment {
 function Get-Editors {
     foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name = 'UnrealEditor.exe'")) {
         $row = [pscustomobject]@{ pid = [int]$process.ProcessId; path = $null; exe = $null; headless = $false; preferredPort = 0 }
+        if ($process.ExecutablePath -match '(?i)[\\/]Engine[\\/]Binaries[\\/]Win64[\\/]UnrealEditor\.exe$') {
+            $row.exe = LocalPath $process.ExecutablePath
+        }
         if ($process.CommandLine) {
             $tokens = @()
             try { $tokens = @(Split-CommandLine $process.CommandLine | Select-Object -Skip 1) } catch { }
@@ -232,14 +248,10 @@ function Get-Editors {
             if ($explicit.Count -eq 1) { $projectArg = $explicit[0].Substring(9) }
             elseif ($explicit.Count -eq 0 -and $tokens.Count -gt 0) { $projectArg = $tokens[0] }
             if ($projectArg) {
-                try {
-                    $candidate = ProjectPath $projectArg
-                    if (Test-Path -LiteralPath $candidate -PathType Leaf) { $row.path = $candidate }
-                } catch { }
+                $base = if ($row.exe) { [IO.Path]::GetDirectoryName($row.exe) } else { $null }
+                $candidate = Resolve-ProjectPath $projectArg $base
+                if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { $row.path = $candidate }
             }
-        }
-        if ($process.ExecutablePath -match '(?i)[\\/]Engine[\\/]Binaries[\\/]Win64[\\/]UnrealEditor\.exe$') {
-            $row.exe = LocalPath $process.ExecutablePath
         }
         $row
     }
